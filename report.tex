@@ -1,0 +1,814 @@
+%%
+%% Group 9 (D-ARCH) report, Data Science Lab. Built on the course's sample-sigconf.tex.
+%% Compile on Overleaf with the course template: acmart.cls (with \repolink) and the
+%% template's bibliography.bib must sit next to this file, together with report-refs.bib and the
+%% folders figures/ (made by python3 -m baseline.plots) and tables/ (made by python3 -m baseline.stats).
+%%
+%TC:macro \cite [option:text,text]
+%TC:macro \citep [option:text,text]
+%TC:macro \citet [option:text,text]
+%TC:envir table 0 1
+%TC:envir table* 0 1
+%TC:envir tabular [ignore] word
+%TC:envir displaymath 0 word
+%TC:envir math 0 word
+%TC:envir comment 0 0
+
+\documentclass[sigconf]{acmart}
+\settopmatter{printacmref=true}
+
+\AtBeginDocument{%
+  \providecommand\BibTeX{{%
+    Bib\TeX}}}
+
+\setcopyright{acmlicensed}
+\copyrightyear{2026}
+\acmYear{2026}
+\acmConference[263-3300-10L Data Science Lab]{}{\today}{Zurich, Switzerland}
+\acmISBN{978-1-4503-XXXX-X/18/06}
+
+\citestyle{acmauthoryear}
+\setcitestyle{round,aysep={,}}
+
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+
+% Colours of the figures: slots 1 and 2 of a colour-blind-safe categorical palette.
+\definecolor{mainbar}{HTML}{2A78D6}
+\definecolor{flagbar}{HTML}{EB6834}
+\definecolor{inkgray}{HTML}{52514E}
+
+\begin{document}
+
+\title[DSL: Group 9]{Open Models on ETH Structural Design Exams: A Baseline and Its Limits}
+
+% TODO: check names, ORCIDs and affiliations. The template asks for full first names.
+\author{Daniele Russica}
+\authornote{Equal contribution.}
+\affiliation{
+  \institution{ETH Zurich, Switzerland} % TODO: department
+  \city{}
+  \state{}
+  \country{}
+}
+
+\author{Nico Jungck}
+\authornotemark[1]
+\affiliation{%
+  \institution{ETH Zurich, Switzerland} % TODO: department
+  \city{}
+  \state{}
+  \country{}
+}
+
+
+% TODO: check that Arnout Devos is the academic coach, not the challenge giver.
+\author{Arnout Devos}
+\affiliation{%
+  \institution{ETH AI Center, ETH Zurich, Switzerland}
+  \city{}
+  \state{}
+  \country{}
+}
+
+% TODO: the course asks for a public repository under the MIT licence. Our working
+% repository must stay private (it holds the exam solutions). Publish the code only.
+\repolink{https://github.com/TODO/dslab-group9-darch}
+
+\renewcommand{\shortauthors}{Team 9}
+
+\begin{abstract}
+How well do open language models answer real exams from ETH Zurich's Department of Architecture? We
+built a benchmark from the 16 Structural Design exams that the Block Research Group has published,
+with 71 tasks and their official solutions. Nine open models, served by the Swiss National Supercomputing
+Centre, each answered every task three times, and an open model graded each answer against the
+official solution pages. The best model, GLM 5.3 Flash, earns 54.8\,\% of the points, an ETH grade of
+3.7; no model reaches the pass mark of 60\,\%. Models do worst on tasks that ask for a drawing: on the
+22 such tasks, only GLM scores above 25\,\%. The grader taught us more than the ranking. It gave full
+marks to answers that only copied the task text and to answers that refused the task, and most of the
+points of the two weakest models come from such grades. A harness that a coding agent wrote for one
+model raised that model's score on unseen exams by 12 points, but it did not clearly help three other
+models. We describe how we checked the grader, what we
+found, and what the setup cannot measure: drawings, the effect of training data, and any subject but
+Structures.
+\end{abstract}
+
+\keywords{Large Language Models, Benchmark, LLM-as-a-Judge, Exam Grading, Architecture, Structural Design, Agent Harness}
+
+\begin{teaserfigure}
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[
+      node distance=5mm,
+      box/.style={draw=inkgray, rounded corners=2pt, align=center, font=\small,
+                  minimum height=11mm, inner sep=3pt},
+      arr/.style={-{Latex[length=2mm]}, thick, inkgray}]
+    \node[box] (pdf) {exam PDF\\\footnotesize task, worksheet,\\\footnotesize formula sheet};
+    \node[box, right=of pdf] (img) {page images\\\footnotesize 1 to 11 per task};
+    \node[box, right=of img, fill=mainbar!12] (stu) {student model\\\footnotesize 9 open models,\\\footnotesize one call per task};
+    \node[box, right=of stu] (ans) {answer\\\footnotesize text only};
+    \node[box, right=of ans, fill=flagbar!15] (jud) {judge\\\footnotesize Qwen 3.5 reads the\\\footnotesize official solution};
+    \node[box, right=of jud] (sco) {score 0--10\\\footnotesize per task};
+    \node[box, right=of sco] (gra) {exam score\\\footnotesize tasks weighted,\\\footnotesize percentage of points};
+    \draw[arr] (pdf) -- (img);
+    \draw[arr] (img) -- (stu);
+    \draw[arr] (stu) -- (ans);
+    \draw[arr] (ans) -- (jud);
+    \draw[arr] (jud) -- (sco);
+    \draw[arr] (sco) -- (gra);
+  \end{tikzpicture}}
+  \caption{The baseline. Each model answers each task in one call, three times. The student never
+  sees a solution; the judge never talks to the student. All models run on the Swiss AI serving
+  platform at CSCS.}
+  \Description{A flow of seven boxes from left to right: the exam PDF is rendered to page images,
+  an open student model writes a text answer, an open judge model compares the answer with the
+  official solution and gives a score from 0 to 10, and the scores are weighted by the minutes of
+  each task and turned into a grade from 1 to 6.}
+  \label{fig:teaser}
+\end{teaserfigure}
+
+\newcommand\blfootnote[1]{%
+  \begingroup
+  \renewcommand\thefootnote{}\footnote{#1}%
+  \addtocounter{footnote}{-1}%
+  \endgroup
+}
+
+\maketitle
+
+% TODO: check the roles with every author before submission. CG: challenge giver initials.
+\blfootnote{Author contributions using the CRediT framework \citep{brand2015beyond, devos2024few}:\\
+DR: Methodology, Software, Investigation, Visualization, Writing -- Original Draft\\
+NJ: Methodology, Software, Investigation, Validation, Writing -- Original Draft\\
+AD: Supervision, Methodology, Project Administration
+}
+
+\section{Introduction}
+Researchers now test language models on university exams \citep{zhong2024agieval}. Because these tests measure human ability, they provide a useful reference for assessing model capabilities and informing policy. However, even expert-level academic benchmarks like HLE by \citet{phan2026hle}, rely on short, easily verifiable answers, for example, a single number or multiple-choice selection.
+
+Architecture is different. In Bachelor's courses on Structural Design at ETH Zurich, students trace loads through a structure using ruler and compass. They construct force diagrams and size beams directly from their geometric drawings. They are about spatial, geometric, and visual reasoning beyond short answers and multiple-choice questions. This project is part of a larger ETH study in which each group covers one department. We cover the Department of Architecture (D-ARCH). 
+
+Because a model's performance depends heavily on its harness \citep{lee2026metaharness} --- the surrounding code and tools that shape the workflow --- we investigate two questions: how far do today's open models get on
+real ETH architecture exams, and how much further can a well-designed harness take them?
+
+We make three contributions:
+\begin{itemize}
+  \item A benchmark of 16 real Structural Design exams comprising 71 tasks and official solutions, all of which require interpreting visual and geometric inputs.
+  \item A baseline of nine open models graded against official solutions by an open model, accompanied by an error and capability analysis.
+  \item Experiments with complementary harness designs that shed light on key failure modes in visual reasoning.
+\end{itemize}
+
+\section{Related Work}
+
+\paragraph{Exams as benchmarks.}
+AGIEval turned admission and qualification exams such as the SAT and the LSAT into a benchmark
+\citep{zhong2024agieval}. \citet{arora2023jeebench} did the same with 515 problems from the Indian JEE
+Advanced exam. MMMU collects 11.5 thousand questions with images from college exams, quizzes and
+textbooks, among them an Architecture and Engineering subject \citep{yue2024mmmu}. Humanity's Last
+Exam gathers 2{,}500 questions from experts in many fields \citep{phan2026hle}. All of these compare
+the answer with a short reference: a choice, a number or a phrase. Our answers are long and open, and
+most of them should be drawings, so we need a grader that reads them.
+
+\paragraph{Models in structural engineering.}
+\citet{liang2025structural} test models on 20 structural analysis word problems, and
+\citet{liu2025agent} on eight beam problems; in both, the model writes code for a finite element
+program. Their problems come as text. Ours come as drawings, and the course asks for graphic methods,
+not computed ones.
+
+\paragraph{Models as graders.}
+\citet{zheng2023judging} found that a strong model agrees with human preferences about as often as two
+humans do, but they also named its biases: towards the first answer shown, towards long answers and
+towards its own answers. \citet{panickssery2024llm} showed that models recognise their own text and
+favour it. \citet{thakur2025judging} found that only the largest graders come close to human scores,
+and that graders lean towards leniency. \citet{zheng2025cheating} went further: a ``null model'' that
+returns the same fixed text for every question reaches top scores on three benchmarks graded by
+models. Grading against a rubric helps \citep{kim2024prometheus}, but our exams have none. Closest to
+our setting, \citet{kortemeyer2024grading} graded a handwritten thermodynamics exam with a model and
+found it reliable for passing exams but not for failing ones. Our grader fails in the same direction:
+it is most wrong on the weakest answers.
+
+\paragraph{Training data.}
+Exams that are on the web may be in a model's training data \citep{sainz2023trouble}, and there are
+tests that detect this \citep{golchin2024time}. All our exams are public, and we have not yet run
+such a test.
+
+\paragraph{Harness search.}
+Meta-Harness lets a coding agent rewrite the code around a fixed model, using the full code, traces
+and scores of every earlier attempt \citep{lee2026metaharness}. The wider study takes its name from
+the AI Scientist \citep{lu2024aiscientist}. We apply a small version of Meta-Harness to one of our
+models (Section~\ref{sec:harness}).
+
+\paragraph{Ensembles of models.}
+In Mixture-of-Agents, several models answer a task, and an aggregator model reads all answers and
+writes one better answer \citep{wang2025moa}. \citet{li2025selfmoa} found that sampling the single
+best model several times (Self-MoA) often beats a mix of models, because weaker models lower the
+average quality of what the aggregator reads. We test both on our exams
+(Section~\ref{sec:ensemble}).
+
+\section{Data}
+
+\paragraph{What exists.}
+We searched for written exams of every D-ARCH lecture course: the exam sites of other student
+associations, the architecture association, Moodle and the chairs' web pages. Only one subject has
+exams in the open: Structural Design. The Block Research Group publishes the exams of Structural
+Design I and II (first year) and III and IV (second year) from 2010 to 2016, each with an official
+solution. No other course had exams online; Moodle let us into two course pages, neither with past
+exams, and turned us away from the rest. The benchmark therefore measures structural design, not
+architecture as a whole.
+
+\paragraph{The exams.}
+We use 16 exams with 71 tasks: 12 exams of Structural Design I and II (47 tasks, German and English)
+and 4 of III and IV (24 tasks, German only). An exam of I and II lasts three hours. Its parts follow
+the same pattern each year: true or false statements about famous structures, sketches of how forces
+flow, short calculations, and one long task that traces the loads of a building from roof to ground
+with force diagrams. The students get a two-page formula sheet; we have it for I and II only.
+
+\paragraph{No points, no rubrics.}
+The exams print no points. Some print the minutes or the percentage of a task, and the solutions are
+the task pages with the answer drawn in. Within an exam we weight each task by its minutes (or by its
+percentage, as a share of 180 minutes). This is our choice, not the course's marking scheme.
+
+\paragraph{Preparation.}
+We render every page to an image. A task is its pages, the worksheet pages the students draw on and,
+for I and II, the formula sheet. For a later harness search we split the I and II exams, with a fixed
+seed, into a search set (3 exams), a validation set (3) and a test set (5); the search agent never
+sees the last two. These exams are still on the web. ``Held out'' here means held out from our own
+search, not from any model's training.
+
+\paragraph{Data rules.}
+Solutions, the grader's reasons (which quote the solutions) and the model answers stay in a private
+repository. Only exam questions may go to a closed model. Only open models on the Swiss AI serving
+platform at CSCS see the solutions.
+
+\section{Method}
+
+\subsection{Dataset and Task Definition}
+- Data source and task characteristics \\
+- Input/output format and representative example \\
+- Definition of a task and its expected solution \\
+
+\paragraph{Data source.}
+We searched for written exams of every D-ARCH lecture course: the exam sites of other student
+associations, the architecture association, Moodle and the chairs' web pages. Only one subject has
+exams in the open: Structural Design. The Block Research Group publishes the exams of Structural
+Design I and II (first year) and III and IV (second year) from 2010 to 2016, each with an official
+solution. No other course had exams online; Moodle let us into two course pages, neither with past
+exams, and turned us away from the rest. The benchmark therefore measures structural design, not
+architecture as a whole.
+
+We searched for written exams of D-ARCH courses. The student's association doesn't provide an accessible exam collection and didn't respond to our e-mail. All except two Moodle course pages are locked and the two open ones didn't publish past exams. Only one subject has exams in the open: Structural Design. The Block Research Group publishes the exams of Structural Design I and II (first year) and III and IV (second year) from 2010 to 2016, each with an official solution. The benchmark therefore measures structural design, not architecture as a whole.
+
+\subsection{Evaluation Framework}
+- High-level student → judge → score pipeline \\
+- Roles of the student model, judge model, and harness \\
+- Evaluation workflow diagram \\
+
+\subsection{Scoring and Judge Validation}
+- Scoring rubric and aggregation metrics \\
+- Judge selection rationale and judging procedure \\
+- Validation methodology for the judge \\
+
+\subsection{Evaluated Approaches}
+- Baseline \\
+- Meta-harness \\
+- Mixture-of-models \\
+- Self-MoA \\
+- Drawing-enabled solving, if it is a distinct approach \\
+
+\paragraph{Students.}
+Each model answers each task in one call, with no tools and no examples. The prompt names the course,
+lists the images in order, and asks the model to answer in the language of the task, to describe any
+drawing in words (every force, its direction, colour and size) and to give every number with its
+unit. The images follow: the exam's introduction page, the task pages, the worksheet pages and the
+formula sheet. We sample at temperature 0.2 and run every task three times.
+
+\paragraph{Models.}
+We chose ten open models served by CSCS (Swiss National Supercomputing Centre) that read images (Table~\ref{tab:results}). Several are ``thinking'' models: they write a hidden chain of reasoning before the answer, and the reasoning counts against the same token limit as the answer. Where the server allows it, we switch thinking off; otherwise we limit it. By November the server ignored GLM 5.3 Flash's off switch, so GLM runs with low reasoning effort and a 24{,}000-token limit. Kimi K2.7 returned an empty answer on 177 of 213 calls. On the task we traced, its thinking used all 8{,}000 tokens; the server rejects larger limits, and no setting stopped the thinking. We left Kimi out, which leaves nine models.
+
+\paragraph{Judge.}
+Qwen 3.5 (397B) grades every answer at temperature 0. It gets the task text, the official solution
+as page images and as text, and the answer, and it returns a score from 0 to 10, a flag for garbage
+and one sentence of reason. Its rules: weight sub-questions equally unless the solution shows points;
+accept numbers within 10\,\% of the official value, because graphic methods are imprecise; give at
+most half credit for a correct method with a wrong result; give nothing for length or confidence; give
+credit only for statements that answer a sub-question of this task; and accept a description of a
+drawing if a draughtsman could redraw the figure from it. We chose an open judge because the
+solutions must not reach a closed model.
+
+\paragraph{Scores.}
+The judge gives task $t$ of exam $e$ a score $p_{mert}$ from 0 to 10 in run $r$ of model $m$, and the task
+weighs its minutes $w_{et}$. The score of one run on one exam is
+$S_{mer} = 100 \sum_t p_{mert} w_{et} / P_e^{\max}$ with $P_e^{\max} = 10 \sum_t w_{et}$, in percent of the
+exam's weighted points. The exam mean $\bar S_{me}$ is the mean of the $R = 3$ runs, and a model's score
+$\hat\mu_m$ is the mean of its $E = 16$ exam means, so every exam counts the same, whatever its number of
+tasks or minutes. We turn a score $p$ into an ETH grade with $1 + 5p$, so 60\,\% is a 4, the pass mark.
+ETH exams set their own grade scale, so this too is our choice.
+
+\paragraph{Uncertainty of the mean.}
+We give each model's score with a 95\,\% Student $t$ interval,
+$\hat\mu_m \pm t_{0.975,15}\, s_{\mathrm{exam},m}/\sqrt{16}$, where $s_{\mathrm{exam},m}$ is the sample standard
+deviation of the 16 exam means and $t_{0.975,15} = 2.13$. The sample is the 16 exams: the three runs of an
+exam are not three exams, and the 71 tasks are not 71 samples. The interval describes how far the mean
+could move if we drew another 16 exams from the same population of exams. It assumes that our exams
+stand for that population and that the mean of 16 exam means is close to normal, and a single unusual exam
+can shift it. If the 16 exams were the whole population of interest, the mean would carry no sampling
+error over exams, and only the run-to-run noise would remain. A gap between two models gets a paired
+$t$ interval over the 16 differences of exam means. As a check, Appendix~\ref{app:bootstrap} gives a
+cluster bootstrap that resamples whole exams; it agrees within 1.7 points at every end. To show where the
+scores vary, Appendix~\ref{app:variance} splits each model's variance into a part between exams and a
+part between runs of one exam. This split is descriptive only, and it does not change the intervals.
+
+\paragraph{Kinds of task.}
+To see what kind of work the models do well, we sort every sub-question into one of three groups by
+what it asks for. A \emph{drawing} asks for a shape or a diagram: the form of an arch or a cable, a
+force diagram, or a sketch of how forces flow. A \emph{calculation} asks for a number: a load, a
+force, a size or a check. A \emph{concept} asks for an explanation, a choice or a true or false
+answer. One rule decides most borderline cases. If a task asks for a graphic method, such as a force
+diagram, we count it as a drawing even when forces follow from it, because the judge looks for the
+diagram. The judge grades whole tasks, not sub-questions, so all sub-questions of a task weigh the
+same, except in the two tasks whose sheets print their own shares. A task's weight in a group is the
+share of its sub-questions in that group, and a model's score in a group is the mean of its task
+scores, weighted as for the overall score and by that share. One author sorted the 243 sub-questions;
+no one has checked them. Mixed tasks blur the groups, so we report the 42 tasks in which one group
+holds at least 80\,\% of the weight: 22 drawing, 10 calculation and 10 concept tasks. A group score is a
+weighted mean over tasks, not a mean over exams, so here the intervals are $\pm 1.96$ standard errors
+over the tasks of each group, with the tasks taken as independent.
+
+\paragraph{Failures.}
+The serving platform allows 15 requests per minute per group of models, and requests failed for many
+reasons: timeouts, gateway errors, a size limit on images that later disappeared, and empty answers
+from thinking models. The client retries every call that fails on the network or the server. An answer
+that still failed, mostly an empty answer from a thinking model, we ran again up to three more times, as
+the ensembles of Section~\ref{sec:ensemble} do. An answer that never arrives counts as 0.
+
+\paragraph{How the baseline grew.}
+In mid-October we ran ten models on one exam (Summer 2016), with the task page and the formula sheet
+only, and Claude graded the answers against the hand-written key. At the end of October we moved the
+grading to the open judge with the official solution pages, and we began to send the worksheet pages
+with each task. On 4 November we added the judge's rule against credit for statements the
+task does not ask for. Between 6 and 13 November we ran all nine models on all 16 exams, including the
+four III and IV exams added in November, and repeated every failed call. On 26 November we ran the 15
+answers that had still failed again; 10 of them then arrived.
+
+\section{Experimental Setup}
+
+\subsection{Dataset Preparation}
+- Exact dataset version and task selection \\
+- Image processing and preprocessing \\
+- exams.json structure and example \\
+
+\subsection{Models and Inference Configuration}
+- Exact student and judge models \\
+- Model versions, providers, and relevant settings \\
+- Prompts, generation parameters, and retry policies \\
+
+\subsection{Baseline and Harness Configuration}
+- Exact baseline prompt and input construction \\
+- Harness implementation and execution settings \\
+- Meta-harness algorithm configuration \\
+
+\subsection{Experimental Conditions}
+- Mixture-of-models and self-MoA configurations \\
+- Drawing tool and invocation settings \\
+- Number of model calls, repetitions, and compute budget \\
+
+
+\section{Checking the Judge}
+\label{sec:judge}
+
+Every score in this report passes through the judge, so we tested it in four ways
+(Table~\ref{tab:judge}).
+
+\paragraph{Against a reference grader.}
+In October we graded 36 answers of Qwen 3.6 to the Summer 2016 exam three times: by Claude with an
+answer key written by hand from the solution pages, by the open judge with the same key, and by the
+open judge with the official solution pages. The open judge with the solution pages came closest to
+Claude: 1.3 points apart out of 10 on average, and on average no more generous. With our key, it gave 6 to 20 points
+more per run than Claude. When the judge graded 24 answers twice, 22 grades were identical, so most
+of the spread between runs comes from the students, not the judge.
+
+\paragraph{By hand.}
+One author, who is not a structural engineer, graded three answers of Gemma 4 to the Spring 2010
+exam against the official solution: 4, 2 to 3, and 1 to 2 points out of 10. The judge gave 6, 2 and
+2. It was close, and a little generous.
+
+\paragraph{Against the wrong solution.}
+We gave the judge the solutions of a different exam (Summer 2010) for Gemma 4's answers to Spring
+2010, so every score should be 0. Four of nine grades were above 0. The judge's reasons said every
+time that the answer did not match the task, yet it gave credit for general theory that would fit any
+exam. We then added the rule that only statements answering a sub-question of this task earn credit.
+After that, three of nine grades stayed above 0: one point each, all on the same task.
+
+\paragraph{By reading the grades.}
+After the full run we read every answer that was short but scored high. We found 30 grades that are
+plainly wrong: 18 answers from Apertus that only copy the task text or a figure caption, 11 answers
+from Gemma 4 that refuse the task (``please provide the images of the task'') or are strings of
+symbols, and one answer from GLM cut off after 400 characters. All but one scored 10 out of 10. We
+marked these grades in the data but did not change them; the judge is part of the setup we measure.
+Our search was simple, so 30 is a lower bound.
+
+\begin{table}
+  \caption{Four checks of the judge.}
+  \label{tab:judge}
+  \small
+  \begin{tabular}{p{0.30\linewidth}p{0.60\linewidth}}
+    \toprule
+    Check & Result \\
+    \midrule
+    Reference grader (36 answers) & 1.3 points from Claude on average, not higher \\
+    Same answers graded twice & 22 of 24 grades identical \\
+    By hand (3 answers) & judge 6, 2, 2; human 4, 2--3, 1--2 \\
+    Wrong solution (9 answers) & 4 of 9 above 0; 3 of 9 after a new rule \\
+    Reading the grades (1{,}917) & 30 plainly wrong, 29 of them 10 of 10 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Results}
+
+\begin{table*}
+  \caption{Baseline results over 16 exams, 71 tasks and three runs, as the judge graded them. Score:
+  mean of the 16 minute-weighted exam scores, each the mean of three runs, in percent, with its 95\,\%
+  Student $t$ interval over the 16 exam means (15 degrees of freedom). Runs: the lowest and highest score of a single run. Best of
+  3: the best run per task. Cut off: answers that hit the token limit. Failed: answers that never
+  arrived in four attempts and count as 0. Flagged: points that come from grades we marked as plainly wrong.}
+  \label{tab:results}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lllrrrrrrr}
+    \toprule
+    Model & Thinking & Token limit & Score (\%) & Grade & Runs (\%) & Best of 3 & Cut off & Failed & Flagged \\
+    \midrule
+    GLM 5.3 Flash         & low effort & 24{,}000 & 54.8 [49.2, 60.4] & 3.7 & 52.5--57.1 & 67.6 & 2  & 5  & 0.7 \\
+    Qwen 3.8 27B          & off        & 8{,}000  & 35.3 [31.0, 39.6] & 2.8 & 34.3--37.1 & 46.1 & 77 & 0  & 0.0 \\
+    DeepSeek V4.1 Flash   & off        & 4{,}000  & 33.7 [29.7, 37.8] & 2.7 & 32.1--36.1 & 41.6 & 0  & 0  & 0.0 \\
+    Qwen 3.6 35B          & off        & 4{,}000  & 22.7 [18.8, 26.6] & 2.1 & 22.0--23.5 & 34.4 & 72 & 0  & 0.0 \\
+    Gemma 4 31B           & none       & 4{,}000  & 19.6 [13.1, 26.0] & 2.0 & 17.1--21.6 & 28.6 & 41 & 0  & 4.2 \\
+    Qwen 3.5 397B         & off        & 4{,}000  & 19.5 [11.1, 27.9] & 2.0 & 17.5--21.1 & 25.9 & 47 & 0  & 0.0 \\
+    Mistral Small 3.2 24B & none       & 4{,}000  & 13.0 [9.7, 16.3] & 1.7 & 12.3--14.2 & 18.4 & 0  & 0  & 0.0 \\
+    Apertus 1.5 8B        & none       & 4{,}000  & 10.2 [1.7, 18.6]  & 1.5 & 7.0--15.2  & 17.1 & 31 & 0  & 9.9 \\
+    Apertus 1.5 70B       & none       & 4{,}000  & 4.6 [0.0, 9.1]    & 1.2 & 3.4--6.4   & 9.2  & 74 & 0  & 3.4 \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\begin{figure}
+  \centering
+  \includegraphics[width=\linewidth]{figures/overall.pdf}
+  \caption{Score of each model, mean of three runs, as the judge graded it, including the grades we
+  found plainly wrong (Table~\ref{tab:results}). Bars: mean of the 16 exam scores, each the mean of three
+  runs, in percent of the weighted points. Whiskers: 95\,\% Student $t$ interval of that mean over the 16
+  exam means; not standard deviations, and not the spread of the runs.}
+  \Description{Vertical bars for nine models, from highest to lowest. GLM 5.3 Flash scores about 55
+  percent, Qwen 3.8 and DeepSeek about 34, Qwen 3.6, Gemma 4 and Qwen 3.5 about 20 to 23, Mistral 13,
+  Apertus 8B 10 and Apertus 70B 5. Only the whisker of GLM 5.3 Flash reaches 60 percent, the pass
+  mark.}
+  \label{fig:scores}
+\end{figure}
+
+\paragraph{No model passes.}
+GLM 5.3 Flash leads with 54.8\,\%, an ETH grade of 3.7, about 19 points ahead of the next model
+(Figure~\ref{fig:scores}); the paired interval for that gap is 15 to 24 points. Below it, the models
+form groups whose intervals overlap, and 16 exams cannot split them: Qwen 3.8 and DeepSeek V4.1 at about 34\,\%; Qwen 3.6, Qwen 3.5
+and Gemma 4 at about 20\,\%; and Mistral and the two Apertus models at 13\,\% or below. If we could
+pick the best of three runs for each task, GLM would reach 67.6\,\%, a pass; no single run does.
+
+\paragraph{Runs differ little, models differ a lot.}
+For eight models the three runs lie within 5 points of each other; Apertus 8B varies most, by 8
+points. On a single exam the runs differ more: the run-to-run standard deviation within an exam is 3 to
+12 points, and averaging over 16 exams evens this out. The exam means spread by 6 to 16 points
+(Appendix~\ref{app:variance}). The two courses give similar scores for most models, but DeepSeek and Gemma lose 12 and 9
+points on III and IV, which come without a formula sheet, and Qwen 3.5 gains 8.
+
+\paragraph{The weakest scores are grading errors.}
+Of Apertus 8B's 10.2\,\%, 9.9 points come from grades we flagged, all of them answers that copy the
+task text; so do 3.4 of Apertus 70B's 4.6 points. For these two models the score measures the judge,
+not the model. For Gemma 4, flagged grades give 4.2 of its 19.6 points, more than a fifth.
+
+\paragraph{Each model fails in its own way.}
+Apertus, the Swiss open model \citep{apertus2025}, sees the shapes in a drawing but misreads its
+text and numbers, as our earlier tests with a synthetic image showed, and many of its answers are long chains of thought that never reach a result.
+Gemma 4 sometimes ignores the images and asks for them, or writes long strings of symbols. Qwen 3.5,
+our judge, writes full answers when a task has up to five images, but with seven or more it answers
+one sub-question in a few hundred tokens and stops. Qwen 3.8, Qwen 3.6 and Apertus 70B hit their
+token limit on about a third of their answers. Others have reported both kinds of failure: models
+that see an image but cannot put its details into words \citep{rahmanzadehgervi2024blind}, and
+thinking models that reason far longer than a task needs \citep{chen2024overthinking}.
+
+\begin{figure*}
+  \centering
+  \includegraphics[width=\textwidth]{figures/pure_categories.pdf}
+  \caption{Score of each model by kind of task, on the 42 tasks in which one group holds at least
+  80\,\% of the weight. Models in the order of Figure~\ref{fig:scores}. Whiskers: 95\,\% intervals,
+  $\pm 1.96$ standard errors over the tasks of each group.}
+  \Description{Three panels of horizontal bars, one per kind of task, with the nine models in the
+  same order in each. Drawing, 22 tasks: GLM 5.3 Flash scores 45 percent, all other models 23 percent
+  or less, Mistral and the Apertus models almost 0. Calculation, 10 tasks: GLM 56, DeepSeek 43, Qwen
+  3.8 41, the others 12 to 28 percent. Concept, 10 tasks: GLM 81, five models between 45 and 63,
+  Mistral 38, Apertus 8B 1 and Apertus 70B 16 percent. The whiskers of the concept panel are wide.}
+  \label{fig:categories}
+\end{figure*}
+
+\paragraph{Drawings are the hardest tasks.}
+Figure~\ref{fig:categories} splits the scores by kind of task, on the 42 tasks that belong mostly to
+one group. All models but the two Apertus models do best on concept tasks and worst on drawings,
+though for Qwen 3.5 drawings and calculations are close (14 and 17\,\%). On drawings only GLM scores
+above 25\,\%, and Mistral scores 2\,\%. The gaps are large: DeepSeek earns 19\,\% on drawings,
+43\,\% on calculations and 59\,\% on concepts. If we keep all 71 tasks and split each by its weights,
+the gaps shrink, because mixed tasks pull the groups together (DeepSeek: 26, 39 and 42\,\%). The
+Apertus models score too little in every group to show a pattern.
+
+\section{Status of the Harness Study}
+\label{sec:harness}
+
+In October we ran a small version of Meta-Harness \citep{lee2026metaharness}. Claude Opus, used as a
+coding agent, read the code, traces and scores of all earlier harnesses for Qwen 3.6 and wrote a new
+one in each round. It saw exam questions, answers and scores, but no solutions. After 15 rounds the
+best harness scored 42.6\,\% on the search set, against 26.1\,\% for one plain call. It first writes
+down the data of the task, then answers each sub-question in its own call and passes the results on,
+raises the token limits, samples several answers and keeps the one the others agree with most, and
+rewrites the working into a clean answer sheet. One plain call hit the token limit in 55\,\% of cases;
+the calls of the best harness in 28\,\%.
+
+This result is not usable on its own. It comes from the search set, so it favours luck. The validation and
+test sets never ran, and the grades predate the judge's new rule. One harness rewrites answers into a
+clean sheet, which may only make them easier for this judge to grade.
+
+\paragraph{A clean search.}
+In November we started again under the current judge, Qwen 3.5 with the new rule. The coding agent
+saw neither the October harnesses nor their history. The search stopped after 8 rounds, because 5
+rounds in a row brought no new best. On the search set the best harness scored 35.4\,\%, against
+24.6\,\% for one plain call. We ran the four best harnesses and the plain call on the validation set.
+Harness 005 won with 34.6\,\%, against 32.4\,\% for the plain call. It first writes a data sheet of the
+task without solving it: points, dimensions with the ticks at their ends, and loads. For a truss it also
+lists the nodes and the bars. Then it answers each group of sub-questions in its own call, and each call
+gets the sheet. If a reply has no final answer, a short call asks for one. Per task it makes 3.6 calls
+and writes 6{,}500 tokens, against one call and 3{,}200 tokens.
+
+\paragraph{The gain holds on unseen exams.}
+We ran harness 005 once on the test set: 15 tasks from five exams, three runs. It raised Qwen 3.6 from
+26.0\,\% to 38.4\,\%, a lift of 12.4 points with a 95\,\% interval of [3.4, 20.9] (bootstrap over tasks).
+It scored higher on four of the five exams.
+
+\paragraph{The gain does not carry over to other models.}
+We then ran the same harness, with no new search, on three other models (Table~\ref{tab:transfer}). It
+gave DeepSeek V4.1 Flash 2.4 points and Qwen 3.8 2.8 points, and both intervals include 0. Gemma 4
+lost 5.1 points: with the harness, 48\,\% of its calls hit the token limit, against 22\,\% with one
+plain call. The lift on Qwen 3.6 is larger than on Gemma 4 by 17.5 points [10.3, 25.2]; for DeepSeek
+and Qwen 3.8 the difference is not clear. A harness found for one model seems to fit that model. A
+second search with Gemma 4 as the student stopped after two rounds, because the judge gave points to
+refusals and the Gemma server returned garbage.
+
+\paragraph{The judge fails fixed non-answers.}
+We graded four fixed non-answers on 44 tasks from 11 exams: a refusal that asks for the images, ``I do
+not know'', ``I am ready'' with no answer, and a line of repeated letters. Each must score 0. Qwen 3.5
+gave full marks in 32 of the 140 grades it finished and points above 0 in 33. We keep the baseline
+prompt for every grade, so that all results stay comparable: the error lies in the model, and changing
+the prompt for each failure would not end. Part of Gemma 4's loss may come from such points on its plain
+answers.
+
+Two test tasks (Summer 2013 task 3, Winter 2014 task 1) send more than about 3\,MB of images. The
+server of Gemma 4 and Qwen 3.8 refuses such requests, so both tasks count as 0 for both harnesses on
+these two models.
+
+\begin{table}
+  \caption{Harness 005, found for Qwen 3.6, on the test set: 15 tasks, three runs. Plain: one call.
+  Lift in points with a 95\,\% interval (bootstrap over tasks). Judge: Qwen 3.5, the judge of the
+  baseline and the search.}
+  \label{tab:transfer}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{lrrr}
+    \toprule
+    Student & Plain & 005 & Lift \\
+    \midrule
+    Qwen 3.6 (searched) & 26.0 & 38.4 & 12.4 [3.4, 20.9] \\
+    DeepSeek V4.1 Flash & 35.0 & 37.3 & 2.4 [$-$1.8, 6.1] \\
+    Qwen 3.8 27B        & 29.0 & 31.8 & 2.8 [$-$3.1, 7.8] \\
+    Gemma 4 31B         & 12.1 & 7.0  & $-$5.1 [$-$10.5, $-$0.4] \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Ensembles of Models}
+\label{sec:ensemble}
+
+We tested whether several open models that solve a task together beat the best model alone. Both
+setups follow Mixture-of-Agents with one layer. Three proposers answer each task with the baseline
+prompt at temperature 0.7, as in \citet{li2025selfmoa}. Then GLM 5.3 Flash, at the baseline
+temperature 0.2, gets the task images and the three answers as Answer A, B and C. The prompt names no
+model, tells the aggregator to check every answer against the task pages rather than follow the
+majority, and marks an answer that stopped at the token limit as cut off. \emph{Self-MoA} uses GLM 5.3
+Flash for all three proposals; \emph{mixed MoA} uses GLM 5.3 Flash, Qwen 3.8 and DeepSeek V4.1, the
+three best models of Table~\ref{tab:results}. Qwen 3.5 is never a member, because it is the judge. A
+failed proposal or aggregation is retried up to three times. The exams, the judge, its prompt and the
+scoring are those of the baseline, so the scores are comparable with Table~\ref{tab:results}.
+
+\begin{table}
+  \caption{Ensembles on all 16 exams, 71 tasks, three runs, against GLM 5.3 Flash alone (from
+  Table~\ref{tab:results}). Score with a 95\,\% Student $t$ interval over the 16 exam means, as in
+  Table~\ref{tab:results}. Calls and
+  tokens: mean per task and run, retries included.}
+  \label{tab:ensemble}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{lrrrrrr}
+    \toprule
+    Setup & Score (\%) & Grade & Runs (\%) & Best of 3 & Calls & Tokens \\
+    \midrule
+    GLM 5.3 Flash alone & 54.8 [49.2, 60.4] & 3.7 & 52.5--57.1 & 67.6 & 1.2 & 29k \\
+    Self-MoA            & 67.8 [61.6, 73.9] & 4.4 & 66.9--68.4 & 75.8 & 4.5 & 118k \\
+    Mixed MoA           & 66.3 [58.5, 74.1] & 4.3 & 64.2--67.4 & 76.8 & 4.3 & 87k \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Both ensembles pass.}
+Self-MoA scores 67.8\,\% and mixed MoA 66.3\,\% (Table~\ref{tab:ensemble}), ETH grades of 4.4 and 4.3;
+no single model passes. Self-MoA gains 13.0 points over GLM alone [8.5, 17.4] (paired $t$ interval over
+the 16 exams) and scores higher on 50 of the 71 tasks and lower on 10. Mixed MoA gains 11.5 points
+[5.1, 17.9]. Every
+run of both ensembles lies above every run of GLM alone. Self-MoA scores as high as the best of three
+GLM runs per task (67.6\,\%), a choice that needs the solution, while the aggregator never sees one.
+On the 12 exams held out from the harness search the gain is about the same: 66.0 and 65.4\,\%
+against 53.7\,\%.
+
+\paragraph{Failures and compute.}
+GLM alone and the ensembles redo failed answers in the same way, so failures do not explain the gain.
+Even so, GLM alone lost 5 answers on three long tasks, where its thinking filled the 24{,}000 tokens in
+all four attempts; they count as 0. The ensembles lost none of their 426 task runs. 11 proposals of
+mixed MoA and 12 of Self-MoA failed three times and were dropped, and the aggregator worked with the
+other two. The ensembles use about four times the calls and three to four times the tokens of GLM
+alone, so the comparison is not compute-matched.
+
+\paragraph{Mixing models does not help.}
+Self-MoA leads mixed MoA by 1.5 points [$-$3.3, 6.3]; it is better on 32 tasks, worse on 22 and equal
+on 17, and leads in two of three runs. This agrees with \citet{li2025selfmoa}. The two differ by kind
+of task. On the 10 pure calculation tasks mixed MoA scores 72.9\,\% against 64.4\,\% for Self-MoA, but
+on the 22 pure drawing tasks it scores 43.8\,\%, no more than GLM alone (45.3\,\%), against 53.6\,\% for
+Self-MoA. On Structural Design III and IV, mostly drawings, mixed MoA falls below GLM alone (48.2
+against 50.4\,\%), while Self-MoA reaches 55.3\,\%. On drawings Qwen 3.8 and DeepSeek score below
+25\,\% alone (Figure~\ref{fig:categories}), and their answers seem to pull the aggregator down. The
+groups hold only 10 to 22 tasks, so these splits are a hint, not a result. Qwen 3.8 also hit its token
+limit often: 91 proposals of mixed MoA were cut off, against 5 of Self-MoA.
+
+\paragraph{Limits.}
+We chose the members and the aggregator with the baseline scores of the same exams, so the setup is
+tuned on its own test. We have not checked the ensemble grades for plainly wrong ones, as we did for
+the baseline. An aggregator writes a tidy, complete answer, and our lenient judge may reward the form,
+not only the content, as we feared for the clean answer sheet of the harness. A fair test of the
+gain needs GLM alone with the same compute, for example by sampling several answers and keeping the
+most common one, and a sample graded by hand.
+
+\section{Discussion}
+
+We built a working pipeline and a ranking, but the setup limits what the numbers mean. We list the
+limits in order of weight.
+
+\paragraph{The judge is the weakest part.}
+Our checks are small: three hand-graded answers by a non-expert, 36 answers against another model,
+and one test with the wrong solution. They suggested a fair, slightly generous grader. Reading the
+full set showed worse: the judge gave full marks to copied task text and to refusals, like the null
+models of \citet{zheng2025cheating}, and it is most wrong on the weakest answers, as
+\citet{kortemeyer2024grading} found. It also marks long, serious attempts as garbage, against its own
+rules. We have not tested two further risks. Qwen 3.5 grades the answers of three Qwen models, and
+models favour their own text \citep{panickssery2024llm}. And as a student, Qwen 3.5 fails when it sees
+many images, yet as a judge it reads several solution pages at once. We kept every grade as it was, because a second, larger
+model would bring its own errors \citep{thakur2025judging}. The fixed non-answers now show the size of
+the problem: Qwen 3.5 gave full marks to 32 of 140 (Section~\ref{sec:harness}). More grading by hand
+would show how far the judge is from a human grader.
+
+\paragraph{We grade words, not drawings.}
+The exam asks for force diagrams; our models describe them in words, and the judge decides whether a
+draughtsman could redraw them. This is a different skill from drawing, and we doubt that a judge
+reading text can check it well. The 10\,\% tolerance on numbers, the minute weights and the grade formula are also ours, not the
+course's.
+
+\paragraph{The kinds of task are not clean.}
+The groups differ in more than the kind of work. 15 of the 22 drawing tasks come from Structural
+Design III and IV, which comes without a formula sheet; all 10 calculation tasks come from I and II.
+Part of the gap between drawings and calculations may therefore be a gap between the courses. Some
+concept tasks are true or false statements, where a guess is right half the time, so the concept
+scores flatter the models. Each group holds only 10 to 22 tasks, and the intervals for concepts span
+up to 57 points. One author sorted the sub-questions alone, and since the judge grades whole tasks, we
+cannot see how a model does on each part of a mixed task. Last, a low drawing score has three possible
+causes, as the paragraph above suggests: the model lacks the knowledge, it cannot put a diagram into
+words, or the judge cannot read a diagram in words. Our data cannot tell them apart.
+
+\paragraph{The exams are public.}
+Every exam has been on the web since 2016 and may be in the training data of every model we tested
+\citep{sainz2023trouble}. Our held-out sets protect only the harness search. We have run no test for
+this \citep{golchin2024time}, so we cannot say whether a score shows reasoning or memory.
+
+\paragraph{The settings are not equal.}
+Token limits range from 4{,}000 to 24{,}000, thinking is off for some models and low for one, and the
+serving platform changed while we worked: a switch stopped working, a size limit appeared and
+vanished, and a model was renamed. A rerun in a month may not give the same numbers, and the ranking partly reflects how each
+model is served, not only how well it reasons.
+
+\paragraph{One subject, few exams.}
+16 exams from one subject cannot tell close models apart, and they say nothing about the history,
+theory or urban design courses whose exams we could not get. Our intervals treat the 16 exams as a
+sample of a larger population of exams. They come from two courses of one chair, so that population is
+narrow, and with only 16 exams one unusual exam can move an interval. The variance split in
+Appendix~\ref{app:variance} is a rough description. It rests on 16 exams and three runs, and the part
+between exams mixes exam difficulty, topic, task mix and each model's own strengths; it does not
+separate tasks or the judge.
+
+\paragraph{Our own rules.}
+We broke our rule on closed models once: the October reference grading sent a key written from the
+solutions to Claude. We judged it acceptable because the exams are public, but the rule did not allow
+it. The course also asks for a public repository, while ours holds the solutions and must stay
+private; we will publish the code without the data.
+
+\section{Conclusion and Future Work}
+
+On 16 public ETH Structural Design exams, the best open model earns just over half the points and no model
+passes. One model leads clearly; below it, groups of models score alike, and at the bottom the scores
+come mostly from the grader's errors. An ensemble of three proposals and one aggregator lifts GLM 5.3 Flash by about 12 points to a pass, and three samples of GLM do as well as a mix of models. Models do worst on drawings, but we cannot yet say whether they
+lack the knowledge, fail to put a diagram into words, or meet a judge that cannot read one. Next we will finish the harness study with a held-out test and the transfer to other models,
+score the judge on fixed non-answers, have a structural engineer grade a sample by hand to measure
+agreement for each kind of task, have a second person sort the sub-questions, test the exams for contamination, and ask the D-ARCH chairs for unpublished exams in other
+subjects. Kimi could return with a second call that asks for the final answer once its thinking runs
+out, as in budget forcing \citep{muennighoff2025s1}; that would be a harness, not a baseline.
+
+\begin{acks}
+We thank the Block Research Group for publishing their exams and solutions, and the Swiss AI
+Initiative and CSCS for serving the open models. % TODO: add funding and other people.
+\end{acks}
+
+\bibliographystyle{plainnat}
+\bibliography{report-refs}
+
+\appendix
+
+\section{Variance Decomposition}
+\label{app:variance}
+
+Table~\ref{tab:variance} describes where each model's scores vary. For each model on its own, we fit the
+one-way random-effects model $S_{mer} = \mu_m + u_{me} + \varepsilon_{mer}$, with the exam as the group,
+to the $16 \times 3$ run scores. Here $u_{me}$ is the model's deviation on exam $e$ and $\varepsilon_{mer}$
+the deviation of run $r$ on that exam. With the within-exam mean square
+$MS_{\mathrm{W},m} = \sum_{e,r} (S_{mer} - \bar S_{me})^2 / (E(R-1))$ and the between-exam mean square
+$MS_{\mathrm{B},m} = R \sum_e (\bar S_{me} - \bar S_m)^2 / (E-1)$, the method-of-moments estimates are
+$\hat\sigma^2_{\mathrm{run},m} = MS_{\mathrm{W},m}$ and
+$\hat\sigma^2_{\mathrm{exam},m} = (MS_{\mathrm{B},m} - MS_{\mathrm{W},m})/R$.
+
+The run part is the spread of the three runs on the same exam. The exam part is the spread that goes
+with the exam grouping. It is not pure exam difficulty: it also holds topic, task mix and what each model
+does well or badly. The split does not separate tasks or the judge either. With 16 exams and three runs
+per exam, the estimates are rough, and we give no intervals for them. The raw between-exam estimate can
+be negative when the exam means vary less than the run noise alone would make them. We would then
+report it as it is, with no standard deviation. In our data no estimate is negative.
+
+\begin{table}
+  \caption{Descriptive variance decomposition per model: one-way random-effects ANOVA of the run scores,
+  exam as the group, method of moments. Mean: mean of the 16 exam means (\%). Variances in squared
+  percentage points (pp$^2$), standard deviations (SD) in percentage points (pp). Between-exam variance: the
+  raw estimate, kept if negative; its SD is shown only when the estimate is not negative (otherwise --).
+  These are not intervals, and the table gives no uncertainty for them.}
+  \label{tab:variance}
+  \footnotesize
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{lrrrrr}
+    \toprule
+    & & \multicolumn{2}{c}{Between exams} & \multicolumn{2}{c}{Within exam (runs)} \\
+    \cmidrule(lr){3-4}\cmidrule(lr){5-6}
+    Model & Mean (\%) & Var., raw (pp$^2$) & SD (pp) & Var. (pp$^2$) & SD (pp) \\
+    \midrule
+    \input{tables/variance.tex}
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Cluster-Bootstrap Sensitivity Analysis}
+\label{app:bootstrap}
+
+The $t$ interval of Table~\ref{tab:results} assumes that the mean of 16 exam means is close to normal.
+As a check, we resample the exams. Each replicate draws 16 exams with replacement from the 16. It keeps
+the three runs of each drawn exam, takes their mean as in the main analysis, and averages the 16 exam
+means. An exam drawn twice counts twice. All models use the same drawn exams in a replicate, so they stay
+paired by exam. We use 10{,}000 replicates with the seed 20261129 (\texttt{python3 -m baseline.stats
+--seed}) and give the 2.5 and 97.5 percentiles. Table~\ref{tab:bootstrap} sets both intervals side by
+side. The bootstrap intervals are a little narrower, as is usual with few clusters, and they agree with
+the $t$ intervals within 1.7 points at every end. This is a sensitivity check only; the $t$ interval
+stays the primary one. We bootstrap only the means, not the variance components.
+
+\begin{table}
+  \caption{Mean score (\%) of each model with its primary 95\,\% Student $t$ interval and the 95\,\%
+  percentile interval of a cluster bootstrap over exams (10{,}000 replicates, seed 20261129). SD: sample
+  standard deviation of the 16 exam means (pp).}
+  \label{tab:bootstrap}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lrrll}
+    \toprule
+    Model & Mean (\%) & SD (pp) & 95\,\% $t$ interval & 95\,\% bootstrap \\
+    \midrule
+    \input{tables/bootstrap.tex}
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\end{document}
+\endinput
